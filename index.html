@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Kanji Recognition - Multi Models</title>
+
+<style>
+*{
+    box-sizing:border-box;
+}
+
+body{
+    margin:0;
+    font-family:Arial, sans-serif;
+    background:#f4f6f8;
+    color:#222;
+}
+
+.container{
+    max-width:1100px;
+    margin:30px auto;
+    padding:20px;
+    text-align:center;
+}
+
+h2{
+    margin-bottom:5px;
+    font-size:30px;
+}
+
+.subtitle{
+    color:#666;
+    margin-bottom:25px;
+}
+
+.main-card{
+    background:white;
+    border-radius:18px;
+    padding:25px;
+    box-shadow:0 8px 25px rgba(0,0,0,0.08);
+}
+
+.draw-area{
+    display:flex;
+    justify-content:center;
+    margin-bottom:20px;
+}
+
+.canvas-wrap{
+    position:relative;
+    width:320px;
+    height:320px;
+    padding:10px;
+    background:#fafafa;
+    border-radius:16px;
+    border:1px solid #ddd;
+    box-shadow:inset 0 0 0 1px #eee;
+}
+
+canvas{
+    width:300px;
+    height:300px;
+    border:2px solid #111;
+    background:white;
+    cursor:crosshair;
+    border-radius:8px;
+}
+
+/* Lưới canh vẽ */
+.canvas-wrap::before{
+    content:"";
+    position:absolute;
+    left:10px;
+    top:10px;
+    width:300px;
+    height:300px;
+    pointer-events:none;
+    background:
+        linear-gradient(to right, transparent 49.5%, rgba(0,0,0,0.18) 50%, transparent 50.5%),
+        linear-gradient(to bottom, transparent 49.5%, rgba(0,0,0,0.18) 50%, transparent 50.5%),
+        linear-gradient(to right, rgba(0,0,0,0.07) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(0,0,0,0.07) 1px, transparent 1px);
+    background-size:
+        300px 300px,
+        300px 300px,
+        75px 75px,
+        75px 75px;
+    border-radius:8px;
+}
+
+.btn-group{
+    margin-top:10px;
+}
+
+button{
+    border:none;
+    border-radius:10px;
+    margin:8px;
+    padding:12px 22px;
+    font-size:15px;
+    cursor:pointer;
+    transition:0.2s;
+}
+
+.btn-clear{
+    background:#e9ecef;
+}
+
+.btn-undo{
+    background:#ffe8cc;
+}
+
+.btn-predict{
+    background:#111827;
+    color:white;
+}
+
+button:hover{
+    transform:translateY(-2px);
+    opacity:0.9;
+}
+
+#result{
+    margin-top:25px;
+    text-align:center;
+}
+
+.loading{
+    font-size:18px;
+    color:#555;
+}
+
+.model-box{
+    background:#fff;
+    border:1px solid #e2e2e2;
+    border-radius:16px;
+    padding:16px;
+    margin:12px;
+    display:inline-block;
+    vertical-align:top;
+    width:280px;
+    box-shadow:0 5px 15px rgba(0,0,0,0.06);
+}
+
+.model-box h3{
+    margin-top:0;
+    text-align:center;
+    font-size:18px;
+    border-bottom:1px solid #eee;
+    padding-bottom:10px;
+}
+
+.pred-item{
+    font-size:17px;
+    padding:7px 10px;
+    margin:6px 0;
+    background:#f8f9fa;
+    border-radius:8px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+}
+
+.top1{
+    font-weight:bold;
+    color:#d00000;
+    font-size:22px;
+    background:#fff0f0;
+    border:1px solid #ffd6d6;
+}
+
+.error{
+    color:#d00000;
+    font-weight:bold;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+    <h2>Kanji Recognition</h2>
+    <div class="subtitle">Vẽ chữ Kanji vào ô bên dưới rồi bấm Predict</div>
+
+    <div class="main-card">
+        <div class="draw-area">
+            <div class="canvas-wrap">
+                <canvas id="canvas" width="300" height="300"></canvas>
+            </div>
+        </div>
+
+        <div class="btn-group">
+            <button class="btn-clear" onclick="clearCanvas()">Clear</button>
+            <button class="btn-undo" onclick="undoStroke()">Hoàn tác</button>
+            <button class="btn-predict" onclick="predict()">Predict</button>
+        </div>
+
+        <div id="result"></div>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let drawing = false;
+let strokes = [];
+let currentStroke = [];
+
+function initCanvas(){
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+initCanvas();
+
+function getPos(e){
+    const rect = canvas.getBoundingClientRect();
+
+    return {
+        x: (e.clientX - rect.left) * (canvas.width / rect.width),
+        y: (e.clientY - rect.top) * (canvas.height / rect.height)
+    };
+}
+
+canvas.addEventListener("mousedown", (e) => {
+    drawing = true;
+    currentStroke = [];
+
+    const pos = getPos(e);
+    currentStroke.push(pos);
+
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+});
+
+canvas.addEventListener("mousemove", (e) => {
+    if(!drawing) return;
+
+    const pos = getPos(e);
+    currentStroke.push(pos);
+
+    ctx.lineWidth = 15;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "black";
+
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+});
+
+canvas.addEventListener("mouseup", stopDrawing);
+canvas.addEventListener("mouseleave", stopDrawing);
+
+function stopDrawing(){
+    if(!drawing) return;
+
+    drawing = false;
+    ctx.beginPath();
+
+    if(currentStroke.length > 0){
+        strokes.push(currentStroke);
+    }
+
+    currentStroke = [];
+}
+
+function redrawCanvas(){
+    initCanvas();
+
+    strokes.forEach(stroke => {
+        if(stroke.length === 0) return;
+
+        ctx.beginPath();
+        ctx.moveTo(stroke[0].x, stroke[0].y);
+
+        for(let i = 1; i < stroke.length; i++){
+            ctx.lineWidth = 15;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            ctx.strokeStyle = "black";
+            ctx.lineTo(stroke[i].x, stroke[i].y);
+            ctx.stroke();
+        }
+
+        ctx.beginPath();
+    });
+}
+
+function undoStroke(){
+    strokes.pop();
+    redrawCanvas();
+}
+
+function clearCanvas(){
+    strokes = [];
+    currentStroke = [];
+    initCanvas();
+    document.getElementById("result").innerHTML = "";
+}
+
+async function predict(){
+    const image = canvas.toDataURL("image/png");
+
+    document.getElementById("result").innerHTML =
+        `<div class="loading">Đang dự đoán...</div>`;
+
+    try{
+        const response = await fetch(
+            "http://localhost:5000/predict",
+            {
+                method:"POST",
+                headers:{
+                    "Content-Type":"application/json"
+                },
+                body:JSON.stringify({
+                    image:image
+                })
+            }
+        );
+
+        const data = await response.json();
+
+        console.log(data);
+
+        if(!data.success){
+            document.getElementById("result").innerHTML =
+                `<div class="error">Lỗi: ${data.error}</div>`;
+            return;
+        }
+
+        let html = "";
+
+        for(const modelName in data.results){
+            const predictions = data.results[modelName];
+
+            html += `
+                <div class="model-box">
+                    <h3>${modelName}</h3>
+            `;
+
+            predictions.forEach((p, i) => {
+                const cls = i === 0 ? "pred-item top1" : "pred-item";
+
+                html += `
+                    <div class="${cls}">
+                        <span>${i + 1}. ${p.kanji}</span>
+                        <span>${(p.confidence * 100).toFixed(2)}%</span>
+                    </div>
+                `;
+            });
+
+            html += `</div>`;
+        }
+
+        document.getElementById("result").innerHTML = html;
+
+    }catch(error){
+        document.getElementById("result").innerHTML =
+            `<div class="error">Không gọi được server: ${error}</div>`;
+    }
+}
+</script>
+
+</body>
+</html>
